@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+<meta charset="UTF-8">
+<title>خريطة توزيع المياه اليومية</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+
+body{
+margin:0;
+padding:10px;
+background:#0b0b0b;
+color:white;
+font-family:Arial,sans-serif;
+}
+
+/* ===== Header ===== */
+.header{
+text-align:center;
+margin-bottom:10px;
+padding:12px;
+background:#111;
+border-radius:10px;
+}
+
+.header h1{
+margin:0;
+font-size:22px;
+}
+
+.header p{
+margin:5px 0;
+color:#aaa;
+font-size:13px;
+}
+
+.titles{
+margin-top:8px;
+font-size:12px;
+color:#ccc;
+line-height:1.6;
+}
+
+/* ===== Stats ===== */
+.stats{
+display:flex;
+gap:10px;
+margin:10px 0;
+}
+
+.card{
+flex:1;
+background:#1e1e1e;
+padding:10px;
+border-radius:8px;
+text-align:center;
+}
+
+/* ===== Controls ===== */
+.controls{
+margin:10px 0;
+}
+
+button{
+padding:6px 12px;
+margin-right:5px;
+border:none;
+background:#333;
+color:white;
+border-radius:5px;
+cursor:pointer;
+}
+
+/* ===== Map ===== */
+.map{
+position:relative;
+display:inline-block;
+transform-origin:top left;
+border-radius:10px;
+overflow:hidden;
+border:2px solid #222;
+}
+
+img{
+width:100%;
+display:block;
+}
+
+/* ===== Points ===== */
+.area{
+position:absolute;
+width:5px;
+height:5px;
+background:rgba(0,255,0,0.25);
+border:1px solid rgba(0,255,0,0.6);
+border-radius:50%;
+transform:translate(-50%,-50%);
+animation:pulse 2.5s infinite;
+z-index:1;
+pointer-events:none;
+}
+
+.station{
+position:absolute;
+width:8px;
+height:8px;
+background:transparent;
+border:2px solid red;
+transform:translate(-50%,-50%);
+animation:stationGlow 1.2s infinite;
+}
+
+@keyframes stationGlow{
+0%{box-shadow:0 0 5px red;}
+50%{box-shadow:0 0 15px red;}
+100%{box-shadow:0 0 5px red;}
+}
+
+@keyframes pulse{
+0%{transform:translate(-50%,-50%) scale(1);}
+50%{transform:translate(-50%,-50%) scale(2.3);}
+100%{transform:translate(-50%,-50%) scale(1);}
+}
+
+/* ===== Selected Point ===== */
+.activePoint{
+box-shadow:0 0 12px yellow;
+transform:translate(-50%,-50%) scale(2);
+z-index:999;
+}
+
+/* ===== Info Box ===== */
+.infoBox{
+position:fixed;
+top:20px;
+right:20px;
+background:#111;
+padding:12px;
+border-radius:10px;
+display:none;
+width:220px;
+z-index:999;
+border:1px solid #333;
+}
+
+/* ===== Legend ===== */
+.legend{
+margin-top:12px;
+padding:14px;
+background:#0d0d0d;
+border-radius:10px;
+display:inline-block;
+font-size:14px;
+border:1px solid #333;
+color:white;
+}
+
+.legend-item{
+display:flex;
+align-items:center;
+gap:12px;
+margin:8px 0;
+}
+
+.legend-area{
+width:14px;
+height:14px;
+background:lime;
+border-radius:50%;
+box-shadow:0 0 10px lime;
+}
+
+.legend-station{
+width:14px;
+height:14px;
+background:transparent;
+border:2px solid red;
+box-shadow:0 0 8px red;
+}
+
+.locationCard{
+width:250px;
+background:#1e1e1e;
+padding:8px;
+border-radius:10px;
+margin:10px auto;
+text-align:center;
+}
+
+.locationCard img{
+width:100%;
+display:block;
+border-radius:8px;
+}
+
+.caption{
+font-size:12px;
+color:#ccc;
+margin-top:5px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<!-- HEADER -->
+<div class="header">
+
+<h1>خريطة توزيع المياه اليومية</h1>
+<p>نظام متابعة توزيع المياه - مركز الدالية</p>
+
+<div class="titles">
+فكرة وإخراج: م. أيمن عبد الرزاق حسن<br>
+تصميم وغرافيك: م. سحر بسام عيسى
+</div>
+
+</div>
+
+<!-- Stats -->
+<div class="stats">
+<div class="card">المحطات: <span id="stationsCount">0</span></div>
+<div class="card">المناطق: <span id="areasCount">0</span></div>
+</div>
+
+<!-- File -->
+<input type="file" id="file" accept=".xlsx">
+
+<!-- Controls -->
+<div class="controls">
+<button onclick="filterAll()">الكل</button>
+<button onclick="filterStations()">محطات</button>
+<button onclick="filterAreas()">مناطق</button>
+<button onclick="zoomIn()">+</button>
+<button onclick="zoomOut()">-</button>
+</div>
+
+<div id="infoBox" class="infoBox"></div>
+
+<div class="map" id="map">
+<img src="map.png">
+</div>
+
+<div class="legend">
+<div class="legend-item">
+<div class="legend-area"></div> منطقة تتلقى مياه
+</div>
+
+<div class="legend-item">
+<div class="legend-station"></div> محطة عاملة
+</div>
+</div>
+
+<div class="locationCard">
+<img src="Add.jpg">
+<div class="caption">الموقع الجغرافي لمركز الدالية</div>
+</div>
+
+<script>
+
+let zoom = 1;
+let stationsCount = 0;
+let areasCount = 0;
+
+function zoomIn(){
+zoom += 0.1;
+document.getElementById("map").style.transform="scale("+zoom+")";
+}
+
+function zoomOut(){
+zoom = Math.max(0.2, zoom - 0.1);
+document.getElementById("map").style.transform="scale("+zoom+")";
+}
+
+function showInfo(html){
+document.getElementById("infoBox").style.display="block";
+document.getElementById("infoBox").innerHTML=html;
+}
+
+function filterAll(){
+document.querySelectorAll(".area,.station").forEach(e=>e.style.display="block");
+}
+
+function filterStations(){
+document.querySelectorAll(".area").forEach(e=>e.style.display="none");
+document.querySelectorAll(".station").forEach(e=>e.style.display="block");
+}
+
+function filterAreas(){
+document.querySelectorAll(".station").forEach(e=>e.style.display="none");
+document.querySelectorAll(".area").forEach(e=>e.style.display="block");
+}
+
+/* LOAD EXCEL */
+document.getElementById("file").addEventListener("change",function(e){
+
+const file = e.target.files[0];
+const reader = new FileReader();
+
+/* تنظيف كامل */
+document.getElementById("map").innerHTML = `<img src="map.png">`;
+
+stationsCount = 0;
+areasCount = 0;
+
+reader.onload = function(ev){
+
+const wb = XLSX.read(new Uint8Array(ev.target.result), {type:"array"});
+const sheet = wb.Sheets[wb.SheetNames[0]];
+const rows = XLSX.utils.sheet_to_json(sheet,{header:1});
+
+const map = document.getElementById("map");
+
+for(let i=1;i<rows.length;i++){
+
+let r = rows[i];
+
+let name = String(r[0] || "");
+let status = String(r[1] || "");
+let x = Math.round(Number(r[2]));
+let y = Math.round(Number(r[3]));
+let type = String(r[4] || "");
+
+if(isNaN(x) || isNaN(y)) continue;
+if(!status.includes("نعم")) continue;
+
+let point = document.createElement("div");
+
+if(type.includes("محطة")){
+point.className="station";
+stationsCount++;
+}else{
+point.className="area";
+areasCount++;
+}
+
+point.style.left = x + "px";
+point.style.top = y + "px";
+
+point.addEventListener("click",function(){
+
+document.querySelectorAll(".area,.station")
+.forEach(p=>p.classList.remove("activePoint"));
+
+this.classList.add("activePoint");
+
+showInfo(
+"<b>الاسم:</b> "+name+"<br>"+
+"<b>النوع:</b> "+type+"<br>"+
+"<b>الحالة:</b> "+status+"<br>"+
+"<b>X:</b> "+x+"<br>"+
+"<b>Y:</b> "+y
+);
+});
+
+map.appendChild(point);
+}
+
+document.getElementById("stationsCount").innerText=stationsCount;
+document.getElementById("areasCount").innerText=areasCount;
+
+};
+
+reader.readAsArrayBuffer(file);
+});
+
+</script>
+
+</body>
+</html>
